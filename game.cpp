@@ -62,7 +62,28 @@ const int PASSENGER = 6;
 int** board = nullptr;
 
 int passengerCount = 4;
+// DAY 3: TAXI MOVEMENT AND COLLISION VARIABLES
 
+int taxiRow = 0;
+int taxiCol = 0;
+
+bool taxiIsRed = false;
+
+// Prevent repeated collision penalties
+int lastHitRow = -1;
+int lastHitCol = -1;
+int lastHitType = -1;
+// DAY 4: PASSENGER SYSTEM
+
+bool carryingPassenger = false;
+
+bool destinationExists = false;
+
+int destinationRow = -1;
+int destinationCol = -1;
+
+int pickupRow = -1;
+int pickupCol = -1;
 
 // ============================================================
 // DAY 1: FUNCTIONS, POINTERS AND DYNAMIC MEMORY
@@ -193,7 +214,10 @@ void createBoard() {
     }
 
     // Place player's taxi at top-left corner
-    board[0][0] = TAXI;
+    taxiRow = 0;
+    taxiCol = 0;
+
+    board[taxiRow][taxiCol] = TAXI;
 
     // Place other cars
     placeRandomObjects(OTHER_CAR, 5);
@@ -249,12 +273,15 @@ void drawOtherCar(int x, int y, int row, int col) {
 
 void drawPlayerTaxi(int x, int y) {
 
-    // Yellow taxi for now
-    // Taxi colour selection will be added later
+   // Select taxi colour
+    if (taxiIsRed) {
+        DrawRectangle(x + 4, y + 6, 22, 18, colors[RED]);
+    }
+    else {
+        DrawRectangle(x + 4, y + 6, 22, 18, colors[YELLOW]);
+    }
 
-    DrawRectangle(x + 4, y + 6, 22, 18, colors[YELLOW]);
-
-    // Windows
+    // Taxi windows
     DrawRectangle(x + 9, y + 10, 12, 9, colors[WHITE]);
 }
 
@@ -314,8 +341,299 @@ void drawPassenger(int x, int y) {
     DrawLine(x + 15, y + 7, x + 21, y + 2,
              2, colors[ORANGE]);
 }
+// DAY 3: CHECK BOARD BOUNDARIES
+
+bool insideBoard(int row, int col) {
+
+    return row >= 0 && row < GRID_SIZE &&
+           col >= 0 && col < GRID_SIZE;
+}
 
 
+// DAY 3: COLLISION PENALTIES
+
+void applyCollisionPenalty(int hitType, int row, int col) {
+
+    // Do not deduct points repeatedly for the same collision
+    if (row == lastHitRow &&
+        col == lastHitCol &&
+        hitType == lastHitType) {
+        return;
+    }
+
+    if (hitType == PASSENGER) {
+
+        score -= 5;
+        cout << "Passenger collision: -5 points\n";
+    }
+
+    else if (hitType == TREE || hitType == BOX) {
+
+        int penalty;
+
+        if (taxiIsRed)
+            penalty = 2;
+        else
+            penalty = 4;
+
+        score -= penalty;
+        cout << "Obstacle collision: -" << penalty << " points\n";
+    }
+
+    else if (hitType == OTHER_CAR) {
+
+        int penalty;
+
+        if (taxiIsRed)
+            penalty = 3;
+        else
+            penalty = 2;
+
+        score -= penalty;
+        cout << "Other car collision: -" << penalty << " points\n";
+    }
+
+    lastHitRow = row;
+    lastHitCol = col;
+    lastHitType = hitType;
+
+    cout << "Current Score: " << score << endl;
+}
+
+
+// DAY 3: MOVE TAXI ON THE BOARD
+
+void moveTaxi(int rowChange, int colChange) {
+
+    int newRow = taxiRow + rowChange;
+    int newCol = taxiCol + colChange;
+
+    // Check board boundaries
+    if (!insideBoard(newRow, newCol))
+        return;
+
+    int target = board[newRow][newCol];
+
+    // Do not enter buildings
+    if (target == BUILDING)
+        return;
+
+    // Check collisions
+    if (target == PASSENGER ||
+        target == TREE ||
+        target == BOX ||
+        target == OTHER_CAR) {
+
+        applyCollisionPenalty(target, newRow, newCol);
+
+        glutPostRedisplay();
+        return;
+    }
+
+    // Successful movement
+    lastHitRow = -1;
+    lastHitCol = -1;
+    lastHitType = -1;
+
+    board[taxiRow][taxiCol] = ROAD;
+
+    taxiRow = newRow;
+    taxiCol = newCol;
+
+    board[taxiRow][taxiCol] = TAXI;
+
+    glutPostRedisplay();
+}
+// DAY 4: CHECK FOR AN ADJACENT PASSENGER
+
+bool passengerIsAdjacent() {
+
+    // Check upper cell
+    if (insideBoard(taxiRow - 1, taxiCol) &&
+        board[taxiRow - 1][taxiCol] == PASSENGER)
+        return true;
+
+    // Check lower cell
+    if (insideBoard(taxiRow + 1, taxiCol) &&
+        board[taxiRow + 1][taxiCol] == PASSENGER)
+        return true;
+
+    // Check left cell
+    if (insideBoard(taxiRow, taxiCol - 1) &&
+        board[taxiRow][taxiCol - 1] == PASSENGER)
+        return true;
+
+    // Check right cell
+    if (insideBoard(taxiRow, taxiCol + 1) &&
+        board[taxiRow][taxiCol + 1] == PASSENGER)
+        return true;
+
+    return false;
+}
+
+
+// DAY 4: GENERATE DESTINATION
+
+void generateDestination() {
+
+    destinationExists = false;
+
+    while (!destinationExists) {
+
+        int row = rand() % GRID_SIZE;
+        int col = rand() % GRID_SIZE;
+
+        if (board[row][col] == ROAD &&
+            !(row == taxiRow && col == taxiCol) &&
+            !(row == pickupRow && col == pickupCol)) {
+
+            destinationRow = row;
+            destinationCol = col;
+
+            destinationExists = true;
+        }
+    }
+}
+
+
+// DAY 4: REPLENISH PASSENGERS
+
+void replenishPassengers() {
+
+    while (passengerCount < 3 && passengerCount < 5) {
+
+        int row = rand() % GRID_SIZE;
+        int col = rand() % GRID_SIZE;
+
+        if (board[row][col] == ROAD) {
+
+            board[row][col] = PASSENGER;
+            passengerCount++;
+        }
+    }
+}
+
+
+// DAY 4: PICK UP PASSENGER
+
+void pickUpPassenger() {
+
+    if (carryingPassenger) {
+
+        cout << "You are already carrying a passenger.\n";
+        return;
+    }
+
+    int passengerRow = -1;
+    int passengerCol = -1;
+
+    // Find an adjacent passenger
+    if (insideBoard(taxiRow - 1, taxiCol) &&
+        board[taxiRow - 1][taxiCol] == PASSENGER) {
+
+        passengerRow = taxiRow - 1;
+        passengerCol = taxiCol;
+    }
+
+    else if (insideBoard(taxiRow + 1, taxiCol) &&
+             board[taxiRow + 1][taxiCol] == PASSENGER) {
+
+        passengerRow = taxiRow + 1;
+        passengerCol = taxiCol;
+    }
+
+    else if (insideBoard(taxiRow, taxiCol - 1) &&
+             board[taxiRow][taxiCol - 1] == PASSENGER) {
+
+        passengerRow = taxiRow;
+        passengerCol = taxiCol - 1;
+    }
+
+    else if (insideBoard(taxiRow, taxiCol + 1) &&
+             board[taxiRow][taxiCol + 1] == PASSENGER) {
+
+        passengerRow = taxiRow;
+        passengerCol = taxiCol + 1;
+    }
+
+    if (passengerRow == -1) {
+
+        cout << "No passenger nearby!\n";
+        return;
+    }
+
+    // Save pickup location
+    pickupRow = passengerRow;
+    pickupCol = passengerCol;
+
+    // Remove passenger from board
+    board[passengerRow][passengerCol] = ROAD;
+
+    passengerCount--;
+
+    carryingPassenger = true;
+
+    // Generate destination
+    generateDestination();
+
+    // Add new passengers if needed
+    replenishPassengers();
+
+    cout << "Passenger picked up!\n";
+    cout << "Reach the green destination.\n";
+}
+
+
+// DAY 4: DROP OFF PASSENGER
+
+void dropOffPassenger() {
+
+    if (!carryingPassenger) {
+
+        cout << "You are not carrying a passenger.\n";
+        return;
+    }
+
+    // Check correct destination
+    if (taxiRow == destinationRow &&
+        taxiCol == destinationCol) {
+
+        carryingPassenger = false;
+
+        destinationExists = false;
+
+        destinationRow = -1;
+        destinationCol = -1;
+
+        pickupRow = -1;
+        pickupCol = -1;
+
+        score += 10;
+
+        cout << "Passenger delivered!\n";
+        cout << "10 points awarded.\n";
+        cout << "Current Score: " << score << endl;
+    }
+
+    else {
+
+        cout << "Wrong location! Find the green destination.\n";
+    }
+}
+
+
+// DAY 4: SPACEBAR ACTION
+
+void handleSpacebar() {
+
+    if (carryingPassenger)
+        dropOffPassenger();
+
+    else
+        pickUpPassenger();
+
+    glutPostRedisplay();
+}
 
 
 // ============================================================
@@ -515,20 +833,24 @@ void GameDisplay() {
 // ============================================================
 void NonPrintableKeys(int key, int x, int y) {
 
-    if (key == GLUT_KEY_LEFT) {
-        carX -= 10;         // move car left
-    }
-    else if (key == GLUT_KEY_RIGHT) {
-        carX += 10;         // move car right
-    }
-    else if (key == GLUT_KEY_UP) {
-        carY += 10;         // move car up
-    }
-    else if (key == GLUT_KEY_DOWN) {
-        carY -= 10;         // move car down
+      if (key == GLUT_KEY_UP) {
+        moveTaxi(-1, 0);
     }
 
-    glutPostRedisplay();    // redraw the screen after the key press
+    else if (key == GLUT_KEY_DOWN) {
+        moveTaxi(1, 0);
+    }
+
+    else if (key == GLUT_KEY_LEFT) {
+        moveTaxi(0, -1);
+    }
+
+    else if (key == GLUT_KEY_RIGHT) {
+        moveTaxi(0, 1);
+    }
+
+    glutPostRedisplay();
+
 }
 
 
@@ -543,17 +865,31 @@ void NonPrintableKeys(int key, int x, int y) {
 // ============================================================
 void PrintableKeys(unsigned char key, int x, int y) {
 
-    // Press Escape (ASCII 27) to close the game
+    // ESC key exits the game
     if (key == 27) {
+
+        freeBoardMemory();
         exit(0);
     }
 
-    // Press 'b' or 'B' to place a bomb (placeholder – add your logic here)
-    if (key == 'b' || key == 'B') {
-        cout << "Bomb placed at (" << carX << ", " << carY << ")" << endl;
+    // SPACEBAR picks up or drops off passenger
+    if (key == ' ') {
+
+        handleSpacebar();
     }
 
-    glutPostRedisplay();    // redraw the screen after the key press
+    // C changes taxi colour for testing
+    if (key == 'c' || key == 'C') {
+
+        taxiIsRed = !taxiIsRed;
+
+        if (taxiIsRed)
+            cout << "Red taxi selected.\n";
+        else
+            cout << "Yellow taxi selected.\n";
+    }
+
+    glutPostRedisplay();
 }
 
 
